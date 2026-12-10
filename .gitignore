@@ -1,3 +1,7 @@
 /cmd/gandi
 gandi
 .idea
+/mise.local.toml
+
+# Vendored agent skills (tracked via skills-lock.json)
+/.agents/skills/

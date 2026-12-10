@@ -1,0 +1,58 @@
+#:schema https://mise.jdx.dev/schema/mise.json
+
+[env]
+# Optional: used for manual API calls.
+GANDI_PERSONAL_ACCESS_TOKEN = ""
+
+[tools]
+go = "latest"
+"go:github.com/kisielk/errcheck" = "latest"
+"github:Dicklesworthstone/beads_rust" = "latest"
+prek = { version = "latest", postinstall = "prek install" }
+staticcheck = "latest"
+taplo = "latest"
+
+[settings]
+minimum_release_age = "7d"
+verbose = false
+
+[settings.aqua]
+cosign = true
+github_attestations = true
+slsa = true
+
+[tasks.build]
+description = "Build the CLI"
+run = "go build -o gandi ./cmd"
+
+[tasks.test]
+description = "Run unit tests"
+run = "go test ./..."
+
+[tasks.vet]
+description = "Run go vet"
+run = "go vet ./..."
+
+[tasks.format]
+description = "Format Go files"
+run = "gofmt -w $(find . -name '*.go' -not -path './vendor/*')"
+
+[tasks.fmtcheck]
+description = "Check Go formatting"
+run = "test -z \"$(gofmt -l $(find . -name '*.go' -not -path './vendor/*'))\""
+
+[tasks.errcheck]
+description = "Check for unchecked errors"
+run = "errcheck ./..."
+
+[tasks.lint]
+description = "Run prek hooks on all files"
+run = "prek run --all-files"
+
+[tasks.tidy]
+description = "Tidy Go modules"
+run = "go mod tidy"
+
+[tasks.default]
+description = "Vet, test, then build"
+run = ["go vet ./...", "go test ./...", "go build -o gandi ./cmd"]
