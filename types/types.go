@@ -25,6 +25,8 @@ type StandardError struct {
 type RequestError struct {
 	Err        error
 	StatusCode int
+	Body       []byte
+	Message    string
 }
 
 func (e *RequestError) Error() string {

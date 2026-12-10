@@ -115,3 +115,19 @@ func TestRequestErrorNotJson(t *testing.T) {
 		t.Fatalf("Error StatusCode should be 400 (actual: %d)", e.StatusCode)
 	}
 }
+
+func TestSharingIDMergedWithQuery(t *testing.T) {
+	defer gock.Off()
+	gock.New("https://api.gandi.net/v5/").
+		Get("/domain/domains").
+		MatchParam("sharing_id", "org").
+		MatchParam("page", "2").
+		Reply(200).
+		JSON([]map[string]string{})
+
+	client := New("", "tok", "https://api.gandi.net", "org", false, false, 1*time.Second)
+	_, err := client.Get("domain/domains?page=2", nil, &[]map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

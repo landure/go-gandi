@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 	"github.com/peterhellberg/link"
 	"moul.io/http2curl"
 )
+
+const defaultUserAgent = "go-gandi"
 
 // Gandi is the handle used to interact with the Gandi API
 type Gandi struct {
@@ -27,26 +30,56 @@ type Gandi struct {
 	dryRun     bool
 	timeout    time.Duration
 	httpClient *http.Client
+	userAgent  string
+	logger     func(string, ...any)
 }
 
 // New instantiates a new Gandi client
 func New(apikey string, pat string, apiurl string, sharingID string, debug bool, dryRun bool, timeout time.Duration) *Gandi {
+	return NewFromConfig(config.Config{
+		APIKey:              apikey, //nolint:staticcheck // keep deprecated APIKey for compatibility
+		PersonalAccessToken: pat,
+		SharingID:           sharingID,
+		Debug:               debug,
+		DryRun:              dryRun,
+		APIURL:              apiurl,
+		Timeout:             timeout,
+	})
+}
+
+// NewFromConfig instantiates a new Gandi client from config.
+func NewFromConfig(cfg config.Config) *Gandi {
+	apiurl := cfg.APIURL
 	if apiurl == "" {
 		apiurl = config.APIURL
 	}
-	endpoint := apiurl + "/v5/"
+	timeout := cfg.Timeout
 	if timeout == 0 {
 		timeout = config.Timeout
 	}
+	httpClient := cfg.HTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: timeout}
+	}
+	logger := cfg.Logger
+	if logger == nil && cfg.Debug {
+		logger = log.Printf
+	}
+	userAgent := cfg.UserAgent
+	if userAgent == "" {
+		userAgent = defaultUserAgent
+	}
 	return &Gandi{
-		apikey:     apikey,
-		pat:        pat,
-		endpoint:   endpoint,
-		sharingID:  sharingID,
-		debug:      debug,
-		dryRun:     dryRun,
+		apikey:     cfg.APIKey, //nolint:staticcheck // keep deprecated APIKey for compatibility
+		pat:        cfg.PersonalAccessToken,
+		endpoint:   apiurl + "/v5/",
+		sharingID:  cfg.SharingID,
+		debug:      cfg.Debug,
+		dryRun:     cfg.DryRun,
 		timeout:    timeout,
-		httpClient: &http.Client{Timeout: timeout},
+		httpClient: httpClient,
+		userAgent:  userAgent,
+		logger:     logger,
 	}
 }
 
@@ -134,7 +167,6 @@ func (g *Gandi) askGandi(ctx context.Context, method, path string, params, recip
 	if recipient == nil {
 		return header, nil
 	}
-
 	return header, json.Unmarshal(body, &recipient)
 }
 
@@ -185,42 +217,116 @@ func (g *Gandi) GetBytesWithContext(ctx context.Context, path string, params any
 	return g.doAskGandi(ctx, http.MethodGet, path, params, headers)
 }
 
-// doAskGandi performs a call to the API. If the HTTP status code of
-// the response is not success, the returned error is a RequestError
-// (which contains the HTTP StatusCode).
-func (g *Gandi) doAskGandi(ctx context.Context, method, path string, p any, extraHeaders [][2]string) (http.Header, []byte, error) {
+func (g *Gandi) buildURL(path string) (string, error) {
+	u, err := url.Parse(g.endpoint + path)
+	if err != nil {
+		return "", fmt.Errorf("parse request URL: %w", err)
+	}
+	if g.sharingID != "" {
+		q := u.Query()
+		q.Set("sharing_id", g.sharingID)
+		u.RawQuery = q.Encode()
+	}
+	return u.String(), nil
+}
+
+func (g *Gandi) newRequest(ctx context.Context, method, requestURL string, p any, extraHeaders [][2]string) (*http.Request, error) {
 	params, err := json.Marshal(p)
 	if err != nil {
-		return nil, nil, fmt.Errorf("marshal request params: %w", err)
+		return nil, fmt.Errorf("marshal request params: %w", err)
 	}
-	suffix := ""
-	if len(g.sharingID) != 0 {
-		suffix += "?sharing_id=" + g.sharingID
-	}
-	var req *http.Request
+	var body io.Reader
 	if params != nil && string(params) != "null" {
-		req, err = http.NewRequestWithContext(ctx, method, g.endpoint+path+suffix, bytes.NewReader(params))
-	} else {
-		req, err = http.NewRequestWithContext(ctx, method, g.endpoint+path+suffix, nil)
+		body = bytes.NewReader(params)
 	}
+	req, err := http.NewRequestWithContext(ctx, method, requestURL, body)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create request: %w", err)
+		return nil, fmt.Errorf("create request: %w", err)
 	}
 	if g.pat != "" {
-		req.Header.Add("Authorization", "Bearer "+g.pat)
+		req.Header.Set("Authorization", "Bearer "+g.pat)
 	} else if g.apikey != "" {
-		req.Header.Add("Authorization", "Apikey "+g.apikey)
+		req.Header.Set("Authorization", "Apikey "+g.apikey)
 	}
-	req.Header.Add("Content-Type", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	if g.userAgent != "" {
+		req.Header.Set("User-Agent", g.userAgent)
+	}
 	if g.dryRun {
-		req.Header.Add("Dry-Run", "1")
+		req.Header.Set("Dry-Run", "1")
 	}
 	for _, header := range extraHeaders {
 		req.Header.Add(header[0], header[1])
 	}
+	return req, nil
+}
+
+func (g *Gandi) debugf(format string, args ...any) {
+	if g.logger != nil {
+		g.logger(format, args...)
+	}
+}
+
+func decodeResponseError(resp *http.Response, body []byte) error {
+	if resp.StatusCode >= 200 && resp.StatusCode <= 299 {
+		return nil
+	}
+	ctype := resp.Header.Get("Content-Type")
+	if !strings.Contains(ctype, "application/json") {
+		return &types.RequestError{
+			Err:        fmt.Errorf("response body is not json for status %d", resp.StatusCode),
+			StatusCode: resp.StatusCode,
+			Body:       body,
+		}
+	}
+	var message types.StandardResponse
+	if err := json.Unmarshal(body, &message); err != nil {
+		return &types.RequestError{
+			Err:        fmt.Errorf("decode response body: %w", err),
+			StatusCode: resp.StatusCode,
+			Body:       body,
+		}
+	}
+	var err error
+	switch {
+	case message.Message != "":
+		err = fmt.Errorf("%d: %s", resp.StatusCode, message.Message)
+	case len(message.Errors) > 0:
+		errs := make([]string, 0, len(message.Errors))
+		for _, oneError := range message.Errors {
+			errs = append(errs, fmt.Sprintf("%s: %s", oneError.Name, oneError.Description))
+		}
+		err = fmt.Errorf("%s", strings.Join(errs, ", "))
+	default:
+		err = fmt.Errorf("%d", resp.StatusCode)
+	}
+	return &types.RequestError{
+		Err:        err,
+		StatusCode: resp.StatusCode,
+		Body:       body,
+		Message:    message.Message,
+	}
+}
+
+// doAskGandi performs a call to the API. If the HTTP status code of
+// the response is not success, the returned error is a RequestError
+// (which contains the HTTP StatusCode).
+func (g *Gandi) doAskGandi(ctx context.Context, method, path string, p any, extraHeaders [][2]string) (http.Header, []byte, error) {
+	requestURL, err := g.buildURL(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	req, err := g.newRequest(ctx, method, requestURL, p, extraHeaders)
+	if err != nil {
+		return nil, nil, err
+	}
 	if g.debug {
 		command, _ := http2curl.GetCurlCommand(req)
-		log.Println("Request: ", command)
+		if g.logger != nil {
+			g.debugf("Request: %s", command)
+		} else {
+			log.Println("Request: ", command)
+		}
 	}
 	httpClient := g.httpClient
 	if httpClient == nil {
@@ -240,46 +346,20 @@ func (g *Gandi) doAskGandi(ctx context.Context, method, path string, p any, extr
 		for k, e := range resp.Header {
 			header.WriteString(fmt.Sprintf("%s: %s ", k, e))
 		}
-		log.Printf("Response : [%s] %s", resp.Status, header.String())
-		log.Printf("Response body: %s", string(body))
+		msg := fmt.Sprintf("Response : [%s] %s", resp.Status, header.String())
+		if g.logger != nil {
+			g.debugf("%s", msg)
+			g.debugf("Response body: %s", string(body))
+		} else {
+			log.Print(msg)
+			log.Printf("Response body: %s", string(body))
+		}
 	}
-	// Delete queries can return a 204 code. In this case, the
-	// body is empty. See for instance:
-	// https://api.gandi.net/docs/simplehosting/#delete-v5-simplehosting-instances-instance_id
 	if resp.StatusCode == 204 {
 		return resp.Header, []byte("{}"), nil
 	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		var message types.StandardResponse
-		ctype := resp.Header.Get("Content-Type")
-		if !strings.Contains(ctype, "application/json") {
-			return resp.Header, body, &types.RequestError{
-				Err:        fmt.Errorf("response body is not json for status %d", resp.StatusCode),
-				StatusCode: resp.StatusCode,
-			}
-		}
-
-		if err = json.Unmarshal(body, &message); err != nil {
-			return resp.Header, body, &types.RequestError{
-				Err:        fmt.Errorf("decode response body: %w", err),
-				StatusCode: resp.StatusCode,
-			}
-		}
-		if message.Message != "" {
-			err = fmt.Errorf("%d: %s", resp.StatusCode, message.Message)
-		} else if len(message.Errors) > 0 {
-			var errors []string
-			for _, oneError := range message.Errors {
-				errors = append(errors, fmt.Sprintf("%s: %s", oneError.Name, oneError.Description))
-			}
-			err = fmt.Errorf("%s", strings.Join(errors, ", "))
-		} else {
-			err = fmt.Errorf("%d", resp.StatusCode)
-		}
-		err = &types.RequestError{
-			Err:        err,
-			StatusCode: resp.StatusCode,
-		}
+	if err := decodeResponseError(resp, body); err != nil {
+		return resp.Header, body, err
 	}
-	return resp.Header, body, err
+	return resp.Header, body, nil
 }

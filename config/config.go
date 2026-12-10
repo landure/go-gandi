@@ -1,6 +1,9 @@
 package config
 
-import "time"
+import (
+	"net/http"
+	"time"
+)
 
 // Config manages common config for all Gandi API types
 type Config struct {
@@ -22,6 +25,13 @@ type Config struct {
 	APIURL string
 	// Timeout is the timeout for requests against the Gandi API
 	Timeout time.Duration
+	// HTTPClient is an optional HTTP client used for API requests.
+	// When nil, a client with Timeout is created.
+	HTTPClient *http.Client
+	// UserAgent is an optional User-Agent header value.
+	UserAgent string
+	// Logger is an optional debug logger. When nil, debug output is disabled.
+	Logger func(string, ...any)
 }
 
 const (
