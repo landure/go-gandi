@@ -4,7 +4,10 @@ import "time"
 
 // Config manages common config for all Gandi API types
 type Config struct {
-	// APIKey has been deprecated by Gandi in favor of Personal Access Token. Please refer to the Gandi authentication documentation: https://api.gandi.net/docs/authentication/ for details.
+	// APIKey is a deprecated Gandi API key.
+	//
+	// Deprecated: use PersonalAccessToken instead.
+	// See https://api.gandi.net/docs/authentication/.
 	APIKey string
 	// PersonalAccessToken is a configured token from the Gandi Admin application. Please refer to the Gandi authentication documentation for its creation: https://api.gandi.net/docs/authentication/
 	PersonalAccessToken string

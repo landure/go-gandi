@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -32,7 +33,7 @@ func TestAskGandiCollection(t *testing.T) {
 
 	client := New("", "", "https://api.gandi.net", "", false, false, 1*time.Second)
 	var elements []element
-	_, rawMessages, err := client.askGandiCollection("GET", "domain/domains", nil)
+	_, rawMessages, err := client.askGandiCollection(context.Background(), "GET", "domain/domains", nil)
 	for _, rawMessage := range rawMessages {
 		var element element
 		err := json.Unmarshal(rawMessage, &element)
@@ -65,7 +66,7 @@ func TestAskGandiCollectionEmpty(t *testing.T) {
 		Reply(200).
 		JSON([]map[string]string{})
 	client := New("", "", "https://api.gandi.net", "", false, false, 1*time.Second)
-	_, rawMessages, err := client.askGandiCollection("GET", "domain/domains", nil)
+	_, rawMessages, err := client.askGandiCollection(context.Background(), "GET", "domain/domains", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,11 @@ func TestRequestErrorNotJson(t *testing.T) {
 	response := []map[string]string{}
 	_, err := client.Get("domain/domains", nil, &response)
 
-	if err.Error() != "Response body is not json for status 400" {
-		t.Fatalf("Invalid error for non Json response code")
+	var e *types.RequestError
+	if !errors.As(err, &e) {
+		t.Fatalf("Error type is not RequestError (actual: %v)", err)
+	}
+	if e.StatusCode != 400 {
+		t.Fatalf("Error StatusCode should be 400 (actual: %d)", e.StatusCode)
 	}
 }
