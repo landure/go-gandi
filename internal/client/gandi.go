@@ -11,11 +11,11 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-gandi/go-gandi/config"
 	"github.com/go-gandi/go-gandi/types"
 	"github.com/peterhellberg/link"
-	"moul.io/http2curl/v2"
 )
 
 const defaultUserAgent = "go-gandi"
@@ -230,18 +230,22 @@ func (g *Gandi) buildURL(path string) (string, error) {
 	return u.String(), nil
 }
 
-func (g *Gandi) newRequest(ctx context.Context, method, requestURL string, p any, extraHeaders [][2]string) (*http.Request, error) {
+func (g *Gandi) newRequest(ctx context.Context, method, requestURL string, p any, extraHeaders [][2]string) (*http.Request, []byte, error) {
 	params, err := json.Marshal(p)
 	if err != nil {
-		return nil, fmt.Errorf("marshal request params: %w", err)
+		return nil, nil, fmt.Errorf("marshal request params: %w", err)
 	}
-	var body io.Reader
+	var (
+		body    io.Reader
+		reqBody []byte
+	)
 	if params != nil && string(params) != "null" {
+		reqBody = params
 		body = bytes.NewReader(params)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, requestURL, body)
 	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
+		return nil, nil, fmt.Errorf("create request: %w", err)
 	}
 	if g.pat != "" {
 		req.Header.Set("Authorization", "Bearer "+g.pat)
@@ -258,13 +262,36 @@ func (g *Gandi) newRequest(ctx context.Context, method, requestURL string, p any
 	for _, header := range extraHeaders {
 		req.Header.Add(header[0], header[1])
 	}
-	return req, nil
+	return req, reqBody, nil
 }
 
 func (g *Gandi) debugf(format string, args ...any) {
 	if g.logger != nil {
 		g.logger(format, args...)
 	}
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
+}
+
+func isTextBody(body []byte) bool {
+	return len(body) == 0 || utf8.Valid(body)
+}
+
+func curlCommand(req *http.Request, body []byte) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "curl -X %s", shellQuote(req.Method))
+	for k, vs := range req.Header {
+		for _, v := range vs {
+			fmt.Fprintf(&b, " -H %s", shellQuote(k+": "+v))
+		}
+	}
+	if len(body) > 0 && isTextBody(body) {
+		fmt.Fprintf(&b, " -d %s", shellQuote(string(body)))
+	}
+	fmt.Fprintf(&b, " %s", shellQuote(req.URL.String()))
+	return b.String()
 }
 
 func decodeResponseError(resp *http.Response, body []byte) error {
@@ -316,16 +343,16 @@ func (g *Gandi) doAskGandi(ctx context.Context, method, path string, p any, extr
 	if err != nil {
 		return nil, nil, err
 	}
-	req, err := g.newRequest(ctx, method, requestURL, p, extraHeaders)
+	req, reqBody, err := g.newRequest(ctx, method, requestURL, p, extraHeaders)
 	if err != nil {
 		return nil, nil, err
 	}
 	if g.debug {
-		command, _ := http2curl.GetCurlCommand(req)
+		command := curlCommand(req, reqBody)
 		if g.logger != nil {
 			g.debugf("Request: %s", command)
 		} else {
-			log.Println("Request: ", command)
+			log.Println("Request:", command)
 		}
 	}
 	httpClient := g.httpClient
