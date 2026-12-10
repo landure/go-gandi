@@ -15,7 +15,7 @@ import (
 	"github.com/go-gandi/go-gandi/config"
 	"github.com/go-gandi/go-gandi/types"
 	"github.com/peterhellberg/link"
-	"moul.io/http2curl"
+	"moul.io/http2curl/v2"
 )
 
 const defaultUserAgent = "go-gandi"
