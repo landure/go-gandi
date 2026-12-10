@@ -25,8 +25,8 @@ func (g *LiveDNS) GetDomainRecords(fqdn string) (records []DomainRecord, err err
 
 // GetDomainRecordsAsText lists all records in a zone and returns them as a text file
 // ... and by text, I mean a slice of bytes
-func (g *LiveDNS) GetDomainRecordsAsText(uuid string) ([]byte, error) {
-	_, content, err := g.client.GetBytes("domains/"+uuid+"/records", nil)
+func (g *LiveDNS) GetDomainRecordsAsText(fqdn string) ([]byte, error) {
+	_, content, err := g.client.GetBytes("domains/"+fqdn+"/records", nil)
 	return content, err
 }
 

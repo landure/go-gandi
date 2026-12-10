@@ -19,7 +19,7 @@ type cli struct {
 	LiveDNS             liveDNSCmd       `kong:"cmd,name='livedns',help='Manage LiveDNS'"`
 	Domain              domainCmd        `kong:"cmd,help='Manage Domains'"`
 	SimpleHosting       simpleHostingCmd `kong:"cmd,help='Manage Simple Hosting'"`
-	Certificate         certificateCmd   `kong:"cmd,help='Manage Simple Hosting'"`
+	Certificate         certificateCmd   `kong:"cmd,help='Manage certificates'"`
 	Debug               bool             `kong:"short='d',help='Enable debug logging'"`
 	DryRun              bool             `kong:"help='Enable dry run mode'"`
 	APIKey              string           `kong:"env='GANDI_KEY',help='The deprecated Gandi API Key (may be stored in the GANDI_KEY environment variable)'"`
@@ -48,10 +48,12 @@ func (v versionFlag) BeforeApply(app *kong.Kong, vars kong.Vars) error {
 	return nil
 }
 
+var version = "dev"
+
 func main() {
 	c = cli{
 		globals: globals{
-			Version: "0.0.1",
+			Version: versionFlag(version),
 		},
 	}
 	ctx := kong.Parse(&c)
@@ -71,26 +73,21 @@ func main() {
 	ctx.FatalIfErrorf(err)
 }
 
-func jsonPrint(data interface{}, err error) error {
+func jsonPrint(data any, err error) error {
 	if err != nil {
-		return fmt.Errorf("{\"error\": \"%w\"}\n", err)
+		return err
 	}
-	response, _ := json.MarshalIndent(data, "", "  ")
+	response, err := json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return err
+	}
 	fmt.Println(string(response))
-	return nil
-}
-
-func textPrint(data []byte, err error) error { //nolint
-	if err != nil {
-		return fmt.Errorf("Error: %w", err)
-	}
-	fmt.Println(string(data))
 	return nil
 }
 
 func noPrint(err error) error {
 	if err != nil {
-		return fmt.Errorf("{\"error\": \"%w\"}\n", err)
+		return err
 	}
 	fmt.Println("OK")
 	return nil

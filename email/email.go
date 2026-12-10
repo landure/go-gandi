@@ -3,6 +3,7 @@ package email
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 
 	"github.com/go-gandi/go-gandi/config"
@@ -12,7 +13,7 @@ import (
 
 // New returns an instance of the Email API client
 func New(config config.Config) *Email {
-	client := client.New(config.APIKey, config.PersonalAccessToken, config.APIURL, config.SharingID, config.Debug, config.DryRun, config.Timeout)
+	client := client.NewFromConfig(config)
 	client.SetEndpoint("email/")
 	return &Email{client: *client}
 }
@@ -25,7 +26,7 @@ func NewFromClient(g client.Gandi) *Email {
 
 // ListMailboxes list mailboxes attached to domain
 func (e *Email) ListMailboxes(domain string) (mailboxes []ListMailboxResponse, err error) {
-	_, elements, err := e.client.GetCollection("/mailboxes/"+domain, nil)
+	_, elements, err := e.client.GetCollection("mailboxes/"+url.PathEscape(domain), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -42,31 +43,31 @@ func (e *Email) ListMailboxes(domain string) (mailboxes []ListMailboxResponse, e
 
 // GetMailbox returns all the parameters linked to a specific mailbox
 func (e *Email) GetMailbox(domain, mailbox_id string) (mailbox MailboxResponse, err error) {
-	_, err = e.client.Get("mailboxes/"+domain+"/"+mailbox_id, nil, &mailbox)
+	_, err = e.client.Get("mailboxes/"+url.PathEscape(domain)+"/"+url.PathEscape(mailbox_id), nil, &mailbox)
 	return
 }
 
 // CreateEmail creates a new mailbox for the given domain
 func (e *Email) CreateEmail(domain string, req CreateEmailRequest) (err error) {
-	_, err = e.client.Post("mailboxes/"+domain, req, nil)
+	_, err = e.client.Post("mailboxes/"+url.PathEscape(domain), req, nil)
 	return
 }
 
 // UpdateEmail update mailbox parameters
 func (e *Email) UpdateEmail(domain, mailbox_id string, req UpdateEmailRequest) (err error) {
-	_, err = e.client.Patch("mailboxes/"+domain+"/"+mailbox_id, req, nil)
+	_, err = e.client.Patch("mailboxes/"+url.PathEscape(domain)+"/"+url.PathEscape(mailbox_id), req, nil)
 	return
 }
 
 // DeleteEmail remove mailbox
 func (e *Email) DeleteEmail(domain, mailbox_id string) (err error) {
-	_, err = e.client.Delete("mailboxes/"+domain+"/"+mailbox_id, nil, nil)
+	_, err = e.client.Delete("mailboxes/"+url.PathEscape(domain)+"/"+url.PathEscape(mailbox_id), nil, nil)
 	return
 }
 
 // CreateForward creates forwarding
 func (e *Email) CreateForward(domain string, req CreateForwardRequest) (err error) {
-	_, err = e.client.Post("forwards/"+domain, req, nil)
+	_, err = e.client.Post("forwards/"+url.PathEscape(domain), req, nil)
 	return
 }
 
@@ -77,9 +78,7 @@ func (e *Email) GetForwards(domain string) (forwards []GetForwardRequest, err er
 		return nil, err
 	}
 
-	var queryString string = fmt.Sprintf("forwards/%s", domain)
-
-	_, err = e.client.Get(queryString, nil, &forwards)
+	_, err = e.client.Get("forwards/"+url.PathEscape(domain), nil, &forwards)
 	return
 }
 
@@ -98,27 +97,24 @@ func (e *Email) GetForwardsWithQueryParameters(
 		return nil, err
 	}
 
-	var queryParams string = parametersValues.Encode()
+	path := "forwards/" + url.PathEscape(domain)
+	if q := parametersValues.Encode(); q != "" {
+		path += "?" + q
+	}
 
-	var queryString string = fmt.Sprintf(
-		"forwards/%s?%s",
-		domain,
-		queryParams,
-	)
-
-	_, err = e.client.Get(queryString, nil, &forwards)
+	_, err = e.client.Get(path, nil, &forwards)
 	return
 }
 
 // UpdateForward update forwarding
 func (e *Email) UpdateForward(domain, source string, req UpdateForwardRequest) (err error) {
-	_, err = e.client.Put("forwards/"+domain+"/"+source, req, nil)
+	_, err = e.client.Put("forwards/"+url.PathEscape(domain)+"/"+url.PathEscape(source), req, nil)
 	return
 }
 
 // DeleteForward delete forwarding
 func (e *Email) DeleteForward(domain, source string) (err error) {
-	_, err = e.client.Delete("forwards/"+domain+"/"+source, nil, nil)
+	_, err = e.client.Delete("forwards/"+url.PathEscape(domain)+"/"+url.PathEscape(source), nil, nil)
 	return
 }
 

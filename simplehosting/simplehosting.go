@@ -11,7 +11,7 @@ import (
 
 // New returns an instance of the Simple Hosting API client
 func New(config config.Config) *SimpleHosting {
-	client := client.New(config.APIKey, config.PersonalAccessToken, config.APIURL, config.SharingID, config.Debug, config.DryRun, config.Timeout)
+	client := client.NewFromConfig(config)
 	client.SetEndpoint("simplehosting/")
 	return &SimpleHosting{client: *client}
 }
@@ -56,13 +56,13 @@ func (g *SimpleHosting) CreateInstance(req CreateInstanceRequest) (instanceId st
 	}
 }
 
-// CreateInstance deletes a SimpleHosting instance
+// DeleteInstance deletes a SimpleHosting instance
 func (g *SimpleHosting) DeleteInstance(instanceId string) (response ErrorResponse, err error) {
 	_, err = g.client.Delete("instances/"+instanceId, nil, &response)
 	return
 }
 
-// // GetVhost requests a single Vhost
+// GetVhost requests a single Vhost
 func (g *SimpleHosting) GetVhost(instanceId string, fqdn string) (response Vhost, err error) {
 	_, err = g.client.Get("instances/"+instanceId+"/vhosts/"+fqdn, nil, &response)
 	return
@@ -85,7 +85,7 @@ func (g *SimpleHosting) ListVhosts(instanceId string) (vhosts []Vhost, err error
 	return vhosts, nil
 }
 
-// ListVhosts creates a vhost for a Simple Hosting instance
+// CreateVhost creates a vhost for a Simple Hosting instance
 func (g *SimpleHosting) CreateVhost(instanceId string, req CreateVhostRequest) (response Vhost, err error) {
 	_, err = g.client.Post("instances/"+instanceId+"/vhosts", req, &response)
 	if err != nil {
@@ -103,7 +103,7 @@ func (g *SimpleHosting) UpdateVhost(instanceId string, fqdn string, req PatchVho
 	return
 }
 
-// ListVhosts deletes vhosts of a Simple Hosting instance
+// DeleteVhost deletes a vhost of a Simple Hosting instance
 func (g *SimpleHosting) DeleteVhost(instanceId string, fqdn string) (response ErrorResponse, err error) {
 	_, err = g.client.Delete("instances/"+instanceId+"/vhosts/"+fqdn, nil, &response)
 	return
